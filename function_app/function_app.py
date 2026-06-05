@@ -1,0 +1,43 @@
+"""
+azure_chatbot/function_app.py
+─────────────────────────────────────────────────────────
+Entry point for the Azure Function App.
+All routes are registered here and delegate to handlers.
+─────────────────────────────────────────────────────────
+"""
+
+import azure.functions as func
+import logging
+
+from ConversationHandler import conversation_handler
+
+# ── Logging ──────────────────────────────────────────────
+# Azure Functions sends these logs to Application Insights automatically.
+logger = logging.getLogger(__name__)
+
+# ── Function App ─────────────────────────────────────────
+app = func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
+
+
+@app.route(route="chat", methods=["POST"])
+def chat(req: func.HttpRequest) -> func.HttpResponse:
+    """
+    POST /api/chat
+    Body: { "message": "...", "userId": "..." }
+    Returns: { "response": "...", "intent": "...", "userId": "..." }
+    """
+    logger.info("Received chat request")
+    return conversation_handler.handle(req)
+
+
+@app.route(route="health", methods=["GET"])
+def health(req: func.HttpRequest) -> func.HttpResponse:
+    """
+    GET /api/health
+    Simple health check — useful for monitoring and demos.
+    """
+    return func.HttpResponse(
+        '{"status": "healthy", "service": "azure-chatbot"}',
+        mimetype="application/json",
+        status_code=200
+    )

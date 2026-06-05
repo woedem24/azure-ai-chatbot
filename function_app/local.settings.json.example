@@ -1,0 +1,14 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+
+    "COSMOS_DB_CONNECTION_STRING": "REPLACE_WITH_VALUE_FROM_AZURE_PORTAL",
+    "OPENAI_API_KEY":              "REPLACE_WITH_VALUE_FROM_AZURE_PORTAL",
+    "OPENAI_ENDPOINT":             "https://YOUR_OPENAI_RESOURCE.openai.azure.com/",
+    "OPENAI_DEPLOYMENT_NAME":      "gpt-4o",
+
+    "APPLICATIONINSIGHTS_CONNECTION_STRING": "REPLACE_WITH_VALUE_FROM_TERRAFORM_OUTPUT"
+  }
+}

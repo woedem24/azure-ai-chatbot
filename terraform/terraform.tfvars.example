@@ -1,0 +1,14 @@
+# terraform.tfvars.example
+# ─────────────────────────────────────────────────────────
+# Copy this file to terraform.tfvars and fill in your values.
+# NEVER commit terraform.tfvars to GitHub — it's in .gitignore.
+# ─────────────────────────────────────────────────────────
+
+resource_group_name = "rg-chatbot-prod"
+location            = "East US"
+project_name        = "chatbot"
+environment         = "prod"
+
+# Get these from: Azure Portal → Azure OpenAI → Keys and Endpoints
+openai_api_key  = "YOUR_OPENAI_API_KEY_HERE"
+openai_endpoint = "https://YOUR_OPENAI_RESOURCE.openai.azure.com/"

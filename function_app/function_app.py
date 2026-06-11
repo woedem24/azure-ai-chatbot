@@ -30,11 +30,13 @@ def chat(req: func.HttpRequest) -> func.HttpResponse:
     return conversation_handler.handle(req)
 
 
-@app.route(route="health", methods=["GET"])
+@app.route(route="health", methods=["GET"], auth_level=func.AuthLevel.ANONYMOUS)
 def health(req: func.HttpRequest) -> func.HttpResponse:
     """
     GET /api/health
     Simple health check — useful for monitoring and demos.
+    Anonymous (no key) so uptime monitors can reach it; the chat
+    endpoint stays key-protected at FUNCTION auth level.
     """
     return func.HttpResponse(
         '{"status": "healthy", "service": "azure-chatbot"}',

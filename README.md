@@ -13,7 +13,7 @@
 
 A production-grade AI chatbot that demonstrates three key Cloud Solutions Architect patterns:
 
-- **Serverless architecture** — Azure Functions (Consumption plan), scales to zero, pay-per-execution
+- **Serverless architecture** — Azure Functions (Flex Consumption plan), scales to zero, pay-per-execution
 - **Persistent conversation memory** — Cosmos DB serverless, stores full conversation history per user
 - **Cost-optimized AI** — Azure OpenAI GPT-4o with token tracking and cost logging per request
 
@@ -62,7 +62,7 @@ Key Vault (API keys, connection strings — never in code)
 
 | Layer | Service | Why |
 |-------|---------|-----|
-| Compute | Azure Functions (Consumption) | Serverless, $0 when idle, auto-scale |
+| Compute | Azure Functions (Flex Consumption) | Current-gen serverless, $0 when idle, auto-scale |
 | AI | Azure OpenAI GPT-4o | Enterprise-grade, private networking, Azure-native |
 | Database | Cosmos DB Serverless | Pay per RU consumed, perfect for bursty chat traffic |
 | Secrets | Azure Key Vault | Zero secrets in code or environment |
@@ -84,7 +84,7 @@ Key Vault (API keys, connection strings — never in code)
 
 ### Cost optimizations implemented
 
-1. **Functions over App Service** — No always-on VM. Saves ~$55/month at light usage.
+1. **Flex Consumption Functions over App Service** — No always-on VM. Scales to zero. Saves ~$55/month at light usage.
 2. **Cosmos DB serverless** — No minimum RU/s reservation. ~$0.25/million RUs vs ~$24/month provisioned.
 3. **Conversation window limit** — Only last 10 messages loaded per request. Caps token input costs.
 4. **Max tokens capped at 500** — Prevents runaway output token costs.
@@ -164,8 +164,8 @@ func azure functionapp publish <function-app-name-from-terraform-output>
 
 ## Design Decisions
 
-**Why Azure Functions over App Service?**  
-For a chatbot with variable traffic (nobody chatting at 3 AM), Functions scale to zero and save ~$55/month vs. the cheapest App Service plan. The 200–500ms cold start is imperceptible in chat UX where users already expect ~1–2 second AI response times.
+**Why Azure Functions (Flex Consumption) over App Service?**  
+For a chatbot with variable traffic (nobody chatting at 3 AM), Functions scale to zero and save ~$55/month vs. the cheapest App Service plan. This project uses the **Flex Consumption** plan — the current-generation serverless SKU that replaces the now-retiring Linux Consumption (Y1). Flex offers faster, more configurable scaling and a per-region memory quota model, while keeping the scale-to-zero, pay-per-use economics. Any cold start is imperceptible in chat UX where users already expect ~1–2 second AI response times.
 
 **Why Cosmos DB serverless over provisioned?**  
 Chatbot traffic is bursty and unpredictable. Provisioned throughput requires a minimum reservation (~$24/month for 400 RU/s). At portfolio-scale usage (<100M RUs/month), serverless is always cheaper.
@@ -191,6 +191,6 @@ Application Insights dashboard tracks:
 | # | Project | Status |
 |---|---------|--------|
 | 1 | Serverless LLM Pipeline | ✅ Complete |
-| 2 | **AI Chatbot on Azure** | 🔄 In Progress |
+| 2 | **AI Chatbot on Azure** | ✅ Deployed (live on Flex Consumption) |
 | 3 | Kubernetes AI Inference Service | Planned |
 | 4 | Multi-Region Architecture | Planned |

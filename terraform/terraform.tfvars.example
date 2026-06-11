@@ -4,10 +4,12 @@
 # NEVER commit terraform.tfvars to GitHub — it's in .gitignore.
 # ─────────────────────────────────────────────────────────
 
-resource_group_name = "rg-chatbot-prod"
-location            = "East US"
-project_name        = "chatbot"
-environment         = "prod"
+subscription_id         = "YOUR_AZURE_SUBSCRIPTION_ID"
+resource_group_name     = "rg-chatbot-prod"
+resource_group_location = "East US 2"   # region of the resource group (where your OpenAI resource lives)
+location                = "East US"      # region for compute (Functions, Cosmos, etc.)
+project_name            = "chatbot"
+environment             = "prod"
 
 # Get these from: Azure Portal → Azure OpenAI → Keys and Endpoints
 openai_api_key  = "YOUR_OPENAI_API_KEY_HERE"

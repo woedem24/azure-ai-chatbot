@@ -1,3 +1,8 @@
+variable "subscription_id" {
+  description = "Azure subscription ID (required by azurerm v4 provider)"
+  type        = string
+}
+
 variable "resource_group_name" {
   description = "Name of the Azure resource group"
   type        = string

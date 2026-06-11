@@ -2,7 +2,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 3.90"
+      version = "~> 4.0"  # v4 required for azurerm_function_app_flex_consumption
     }
     random = {
       source  = "hashicorp/random"
@@ -13,6 +13,7 @@ terraform {
 }
 
 provider "azurerm" {
+  subscription_id = var.subscription_id  # Required by azurerm v4
   features {
     key_vault {
       purge_soft_delete_on_destroy    = true
@@ -82,45 +83,57 @@ resource "azurerm_application_insights" "main" {
 }
 
 # ─────────────────────────────────────────────
-# Azure Function App (Consumption plan = pay per execution)
-# This is the core difference from App Service.
-# Cost: $0 when idle, ~$0.20/1M executions after free tier.
+# Azure Function App (Flex Consumption plan)
+# Flex Consumption = current-gen serverless. Scales to zero,
+# pay-per-use, replaces the retiring Linux Y1 Consumption SKU.
 # ─────────────────────────────────────────────
 resource "azurerm_service_plan" "functions" {
   name                = "asp-${var.project_name}-${local.suffix}"
   resource_group_name = azurerm_resource_group.main.name
   location            = var.location
   os_type             = "Linux"
-  sku_name            = "Y1"  # Y1 = Consumption (serverless). Change to B1 if you need always-on.
+  sku_name            = "FC1"  # FC1 = Flex Consumption (serverless, current generation)
   tags                = local.tags
 }
 
-resource "azurerm_linux_function_app" "main" {
-  name                       = "func-${var.project_name}-${local.suffix}"
-  resource_group_name        = azurerm_resource_group.main.name
-  location                   = var.location
-  service_plan_id            = azurerm_service_plan.functions.id
-  storage_account_name       = azurerm_storage_account.functions.name
-  storage_account_access_key = azurerm_storage_account.functions.primary_access_key
+# Blob container that Flex Consumption uses to stage deployment packages
+resource "azurerm_storage_container" "deployments" {
+  name                  = "deployments"
+  storage_account_id    = azurerm_storage_account.functions.id
+  container_access_type = "private"
+}
+
+resource "azurerm_function_app_flex_consumption" "main" {
+  name                = "func-${var.project_name}-${local.suffix}"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = var.location
+  service_plan_id     = azurerm_service_plan.functions.id
+
+  storage_container_type      = "blobContainer"
+  storage_container_endpoint  = "${azurerm_storage_account.functions.primary_blob_endpoint}${azurerm_storage_container.deployments.name}"
+  storage_authentication_type = "StorageAccountConnectionString"
+  storage_access_key          = azurerm_storage_account.functions.primary_access_key
+
+  runtime_name    = "python"
+  runtime_version = "3.12"
+
+  instance_memory_in_mb  = 2048
+  maximum_instance_count = 40
 
   identity {
-    type = "SystemAssigned"  # Managed identity — allows Function to access Key Vault without passwords
+    type = "SystemAssigned"  # Managed identity — lets the app read Key Vault without passwords
   }
 
   site_config {
-    application_stack {
-      python_version = "3.12"
-    }
     application_insights_connection_string = azurerm_application_insights.main.connection_string
     application_insights_key               = azurerm_application_insights.main.instrumentation_key
   }
 
   app_settings = {
-    "FUNCTIONS_WORKER_RUNTIME"                = "python"
-    "COSMOS_DB_CONNECTION_STRING"             = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.cosmos_connection.id})"
-    "OPENAI_API_KEY"                          = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_api_key.id})"
-    "OPENAI_ENDPOINT"                         = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_endpoint.id})"
-    "APPLICATIONINSIGHTS_CONNECTION_STRING"   = azurerm_application_insights.main.connection_string
+    "COSMOS_DB_CONNECTION_STRING" = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.cosmos_connection.id})"
+    "OPENAI_API_KEY"              = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_api_key.id})"
+    "OPENAI_ENDPOINT"             = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_endpoint.id})"
+    "OPENAI_DEPLOYMENT_NAME"      = "gpt-4o"
   }
 
   tags = local.tags
@@ -210,8 +223,8 @@ resource "azurerm_key_vault_access_policy" "user" {
 # Function App managed identity can READ secrets (not write — least privilege)
 resource "azurerm_key_vault_access_policy" "function_app" {
   key_vault_id = azurerm_key_vault.main.id
-  tenant_id    = azurerm_linux_function_app.main.identity[0].tenant_id
-  object_id    = azurerm_linux_function_app.main.identity[0].principal_id
+  tenant_id    = azurerm_function_app_flex_consumption.main.identity[0].tenant_id
+  object_id    = azurerm_function_app_flex_consumption.main.identity[0].principal_id
 
   secret_permissions = [
     "Get", "List"

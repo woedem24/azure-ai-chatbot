@@ -8,12 +8,12 @@ output "resource_group_name" {
 
 output "function_app_name" {
   description = "Azure Function App name — used in `func azure functionapp publish`"
-  value       = azurerm_linux_function_app.main.name
+  value       = azurerm_function_app_flex_consumption.main.name
 }
 
 output "function_app_url" {
   description = "Live URL of your deployed Function App"
-  value       = "https://${azurerm_linux_function_app.main.default_hostname}/api/chat"
+  value       = "https://${azurerm_function_app_flex_consumption.main.default_hostname}/api/chat"
 }
 
 output "cosmos_db_account_name" {

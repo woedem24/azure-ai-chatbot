@@ -130,9 +130,10 @@ resource "azurerm_function_app_flex_consumption" "main" {
   }
 
   app_settings = {
-    "COSMOS_DB_CONNECTION_STRING" = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.cosmos_connection.id})"
-    "OPENAI_API_KEY"              = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_api_key.id})"
-    "OPENAI_ENDPOINT"             = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_endpoint.id})"
+    # Versionless URIs -> always resolve the latest secret version (survives key rotation)
+    "COSMOS_DB_CONNECTION_STRING" = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.cosmos_connection.versionless_id})"
+    "OPENAI_API_KEY"              = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_api_key.versionless_id})"
+    "OPENAI_ENDPOINT"             = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.openai_endpoint.versionless_id})"
     "OPENAI_DEPLOYMENT_NAME"      = "gpt-4o"
   }
 

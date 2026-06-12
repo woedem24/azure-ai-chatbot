@@ -1,7 +1,9 @@
-# Azure AI Chatbot
+# Cirrus ☁️ — Azure AI Chatbot
 
 > **Project 2 of 4** — Cloud Solutions Architect Portfolio  
-> Multi-mode AI chatbot deployed on Azure Functions with persistent conversation memory.
+> **Cirrus** is a multi-mode AI chatbot deployed on Azure Functions with persistent conversation memory.
+>
+> **[🚀 Try it live](https://woedem24.github.io/azure-ai-chatbot/)** — no setup required.
 
 [![Deploy to Azure](https://img.shields.io/badge/Azure-Functions-0078D4?logo=microsoftazure)](https://azure.microsoft.com)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python)](https://python.org)
@@ -29,31 +31,35 @@ A production-grade AI chatbot that demonstrates three key Cloud Solutions Archit
 
 ## Architecture
 
-```
-User (Teams / Web Chat / REST API)
-        │
-        ▼
-Azure Bot Service ──────── channels (Teams, Web Chat, Direct Line)
-        │
-        ▼
-Azure Function (HTTP trigger, Python 3.12)
-        │
-        ├─── Intent Detector (keyword → support / technical / conversational)
-        │
-        ├─── Conversation Memory (Cosmos DB → load last 10 messages)
-        │
-        ├─── Azure OpenAI GPT-4o (with retry + exponential backoff)
-        │
-        ├─── Token Counter (log usage + cost to Application Insights)
-        │
-        └─── Cosmos DB (save user + assistant turns)
-        │
-        ▼
-Response → caller
-        │
-        ▼
-Application Insights (request logs, token usage, cost metrics, errors)
-Key Vault (API keys, connection strings — never in code)
+```mermaid
+flowchart TB
+    U["User<br/>(Web Chat demo / Teams / REST API)"]
+
+    subgraph AZ["Azure — provisioned via Terraform"]
+        FN["Azure Function App<br/>Flex Consumption · Python 3.12<br/>POST /api/chat · GET /api/health"]
+
+        subgraph CH["ConversationHandler pipeline"]
+            direction TB
+            ID["1. Intent Detector<br/>keyword → support / technical / conversational"]
+            HIST["2. Load history<br/>last 10 messages"]
+            AOAI["3. Azure OpenAI GPT-4o<br/>retry + exponential backoff"]
+            TC["4. Token Counter<br/>usage + cost per request"]
+            SAVE["5. Save user + assistant turns"]
+            ID --> HIST --> AOAI --> TC --> SAVE
+        end
+
+        COSMOS[("Cosmos DB Serverless<br/>conversations · 90-day TTL")]
+        KV["Key Vault<br/>API keys & connection strings"]
+        AI["Application Insights<br/>logs · token usage · cost metrics"]
+    end
+
+    U -->|"request"| FN
+    FN --> ID
+    SAVE -->|"response JSON"| U
+    HIST <--> COSMOS
+    SAVE --> COSMOS
+    FN -.->|"reads secrets"| KV
+    FN -.->|"telemetry"| AI
 ```
 
 ---
@@ -132,6 +138,39 @@ curl -X POST http://localhost:7071/api/chat \
 ```bash
 pytest tests/ -v
 ```
+
+---
+
+## Live Demo — Try Cirrus
+
+**[https://woedem24.github.io/azure-ai-chatbot/](https://woedem24.github.io/azure-ai-chatbot/)**
+
+The demo UI is a zero-dependency, single-file page ([`webchat/index.html`](webchat/index.html)) hosted free on GitHub Pages — message bubbles, intent badges, per-reply token/cost display, health-check status, and persistent session ID. It talks directly to the live Azure Function.
+
+How the demo stays cheap and safe while being publicly accessible:
+
+- `/api/chat` is anonymous **by design** for the demo, but cost exposure is fenced: 500 max output tokens, 10-message history window, per-request cost logging
+- CORS on the Function App only allows the GitHub Pages origin and localhost
+- App Insights tracks cost per hour/day — any abuse is visible immediately
+
+### Run the UI locally
+
+```bash
+# Terminal 1 — run the function with CORS enabled
+cd function_app
+func start --cors "*"
+
+# Terminal 2 — serve the UI
+cd webchat
+python -m http.server 8080
+# Open http://localhost:8080 (auto-targets localhost:7071)
+```
+
+### One-time demo setup
+
+1. `terraform apply` — picks up the CORS rules for the Pages origin
+2. Redeploy the function (`func azure functionapp publish func-chatbot-7qvbp8`) — `/api/chat` becomes anonymous
+3. GitHub repo → Settings → Pages → Source: **GitHub Actions** — the [`pages.yml`](.github/workflows/pages.yml) workflow publishes `webchat/` on every push to main
 
 ---
 

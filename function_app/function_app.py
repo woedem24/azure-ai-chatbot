@@ -19,12 +19,17 @@ logger = logging.getLogger(__name__)
 app = func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
 
 
-@app.route(route="chat", methods=["POST"])
+@app.route(route="chat", methods=["POST"], auth_level=func.AuthLevel.ANONYMOUS)
 def chat(req: func.HttpRequest) -> func.HttpResponse:
     """
     POST /api/chat
     Body: { "message": "...", "userId": "..." }
     Returns: { "response": "...", "intent": "...", "userId": "..." }
+
+    ANONYMOUS for the public portfolio demo (GitHub Pages web chat).
+    Cost exposure is fenced: max 500 output tokens per reply, 10-message
+    history window, and per-request cost logging to Application Insights.
+    Switch back to AuthLevel.FUNCTION to key-protect the endpoint.
     """
     logger.info("Received chat request")
     return conversation_handler.handle(req)

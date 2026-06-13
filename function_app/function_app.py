@@ -7,9 +7,11 @@ All routes are registered here and delegate to handlers.
 """
 
 import azure.functions as func
+import json
 import logging
 
 from ConversationHandler import conversation_handler
+from ConversationHandler import rate_limiter
 
 # ── Logging ──────────────────────────────────────────────
 # Azure Functions sends these logs to Application Insights automatically.
@@ -32,6 +34,16 @@ def chat(req: func.HttpRequest) -> func.HttpResponse:
     Switch back to AuthLevel.FUNCTION to key-protect the endpoint.
     """
     logger.info("Received chat request")
+
+    # ── Rate limiting (public demo guardrail) ────────────
+    ip = rate_limiter.client_ip(req)
+    if not rate_limiter.allow(ip):
+        return func.HttpResponse(
+            json.dumps({"error": "Rate limit exceeded — please wait a moment and try again."}),
+            mimetype="application/json",
+            status_code=429,
+        )
+
     return conversation_handler.handle(req)
 
 

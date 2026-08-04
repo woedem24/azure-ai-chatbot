@@ -2,251 +2,681 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Cirrus — Azure AI Assistant</title>
 <meta name="description" content="Cirrus is a multi-mode AI assistant running on Azure Functions (Flex Consumption) with GPT-4o and Cosmos DB conversation memory.">
+<meta name="theme-color" content="#212121">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23212121'/><text x='50' y='70' font-family='system-ui,sans-serif' font-size='58' font-weight='600' fill='%230ea5e9' text-anchor='middle'>C</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
+/* ── Theme ────────────────────────────────────────────────
+   Neutral palette with a single accent, light and dark.
+   Dark is the default; the toggle writes data-theme on <html>. */
 :root{
-  --bg:#060912; --surface:#0e1628; --surface2:#131d30;
-  --text:#e2e8f4; --muted:#8892a8; --dim:#3d4a5c; --border:rgba(255,255,255,0.08);
-  --cyan:#00d4ff; --amber:#fbbf24; --green:#00ff87;
-  --sans:'Inter',sans-serif; --display:'Syne',sans-serif; --mono:'JetBrains Mono',monospace;
+  --bg:#ffffff; --bg-soft:#f9f9f9; --bg-elev:#ffffff;
+  --text:#0d0d0d; --text-dim:#5d5d5d; --text-faint:#8f8f8f;
+  --border:rgba(0,0,0,.10); --border-soft:rgba(0,0,0,.06);
+  --user-bubble:#f4f4f4;
+  --code-bg:#f6f8fa; --code-head:#eaeef2; --code-text:#1f2328;
+  --accent:#0284c7; --accent-soft:rgba(2,132,199,.10);
+  --danger:#b42318; --danger-soft:rgba(180,35,24,.08);
+  --ok:#12805c;
+  --sans:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --col:768px;
 }
+:root[data-theme="dark"]{
+  --bg:#212121; --bg-soft:#2f2f2f; --bg-elev:#303030;
+  --text:#ececec; --text-dim:#b4b4b4; --text-faint:#8f8f8f;
+  --border:rgba(255,255,255,.12); --border-soft:rgba(255,255,255,.07);
+  --user-bubble:#303030;
+  --code-bg:#0d0d0d; --code-head:#1a1a1a; --code-text:#e6e6e6;
+  --accent:#38bdf8; --accent-soft:rgba(56,189,248,.12);
+  --danger:#f87171; --danger-soft:rgba(248,113,113,.10);
+  --ok:#4ade80;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#212121; --bg-soft:#2f2f2f; --bg-elev:#303030;
+    --text:#ececec; --text-dim:#b4b4b4; --text-faint:#8f8f8f;
+    --border:rgba(255,255,255,.12); --border-soft:rgba(255,255,255,.07);
+    --user-bubble:#303030;
+    --code-bg:#0d0d0d; --code-head:#1a1a1a; --code-text:#e6e6e6;
+    --accent:#38bdf8; --accent-soft:rgba(56,189,248,.12);
+    --danger:#f87171; --danger-soft:rgba(248,113,113,.10);
+    --ok:#4ade80;
+  }
+}
+
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
-body{background:var(--bg);color:var(--text);font-family:var(--sans);height:100dvh;display:flex;flex-direction:column;}
-a{color:inherit;text-decoration:none;}
-button{font-family:inherit;border:none;background:none;cursor:pointer;color:inherit;}
+html,body{height:100%;}
+body{
+  background:var(--bg);color:var(--text);font-family:var(--sans);
+  font-size:16px;line-height:1.65;-webkit-font-smoothing:antialiased;
+  display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;}
+a{color:var(--accent);text-decoration:none;}
+a:hover{text-decoration:underline;}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px;}
 
-/* Header */
-.hdr{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--border);}
-.brand{display:flex;flex-direction:column;line-height:1.25;}
-.brand .name{font-family:var(--display);font-weight:700;font-size:17px;letter-spacing:.005em;}
-.brand .sub{font-size:11px;color:var(--muted);}
-.hdr .spacer{flex:1;}
-.status{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;color:var(--muted);}
-.status .dot{width:7px;height:7px;border-radius:50%;background:var(--dim);}
-.status.online .dot{background:var(--green);}
-.status.offline .dot{background:var(--amber);}
-.ghost{font-family:var(--mono);font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:7px;padding:7px 11px;transition:border-color .18s,color .18s;}
-.ghost:hover{border-color:var(--cyan);color:var(--text);}
+/* ── Header ─────────────────────────────────────────────── */
+.hdr{
+  flex:0 0 auto;display:flex;align-items:center;gap:12px;
+  padding:10px 16px;border-bottom:1px solid var(--border-soft);
+  background:var(--bg);
+}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;}
+.mark{
+  width:26px;height:26px;border-radius:7px;flex:0 0 auto;
+  background:var(--accent);color:#fff;
+  display:grid;place-items:center;font-size:14px;font-weight:600;
+}
+.sub{font-weight:400;font-size:12.5px;color:var(--text-faint);}
+.spacer{flex:1;}
+.status{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:12px;color:var(--text-faint);
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--text-faint);}
+.status.online .dot{background:var(--ok);}
+.status.offline .dot{background:var(--danger);}
+.iconbtn{
+  width:34px;height:34px;border-radius:8px;display:grid;place-items:center;
+  color:var(--text-dim);transition:background .15s,color .15s;
+}
+.iconbtn:hover{background:var(--bg-soft);color:var(--text);}
+.iconbtn svg{width:17px;height:17px;}
 
-/* Chat area */
-.chat{flex:1;overflow-y:auto;}
-.inner{max-width:780px;margin:0 auto;padding:26px 22px 8px;display:flex;flex-direction:column;gap:16px;}
-.msg{display:flex;flex-direction:column;max-width:80%;}
-.msg.user{align-self:flex-end;align-items:flex-end;}
-.msg.bot{align-self:flex-start;align-items:flex-start;}
-.bubble{padding:12px 15px;border-radius:13px;font-size:14.5px;line-height:1.6;white-space:pre-wrap;word-wrap:break-word;}
-.msg.user .bubble{background:var(--cyan);color:#04121c;border-bottom-right-radius:4px;font-weight:500;}
-.msg.bot .bubble{background:var(--surface);border:1px solid var(--border);border-bottom-left-radius:4px;}
-.msg.bot .bubble code{font-family:var(--mono);font-size:.86em;background:var(--surface2);padding:1px 5px;border-radius:4px;}
-.msg.bot .bubble a{color:var(--cyan);text-decoration:underline;}
-.msg.error .bubble{border-color:var(--amber);color:var(--amber);background:transparent;}
-.meta{display:flex;align-items:center;gap:9px;margin-top:7px;font-family:var(--mono);font-size:10px;color:var(--dim);}
-.badge{font-family:var(--mono);font-size:9.5px;font-weight:500;padding:2px 7px;border-radius:5px;text-transform:uppercase;letter-spacing:.05em;}
-.badge.technical{color:var(--cyan);background:rgba(0,212,255,.09);}
-.badge.support{color:var(--amber);background:rgba(251,191,36,.1);}
-.badge.conversational{color:var(--green);background:rgba(0,255,135,.09);}
+/* ── Scroll area ────────────────────────────────────────── */
+.scroll{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;}
+.col{max-width:var(--col);margin:0 auto;padding:24px 20px 8px;}
 
-/* Intro + suggestions */
-.intro{color:var(--muted);font-size:14px;line-height:1.6;}
-.intro b{color:var(--text);font-weight:500;}
-.sugs{display:flex;flex-direction:column;gap:8px;margin-top:16px;max-width:440px;}
-.sug{font-size:13px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:11px 14px;text-align:left;transition:border-color .18s;}
-.sug:hover{border-color:var(--cyan);}
-.sug span{color:var(--dim);font-family:var(--mono);font-size:11px;margin-right:9px;}
+/* ── Empty state ────────────────────────────────────────── */
+.empty{
+  min-height:52vh;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;text-align:center;gap:8px;
+}
+.empty h1{font-size:26px;font-weight:600;letter-spacing:-.01em;line-height:1.3;}
+.empty p{color:var(--text-dim);font-size:14.5px;max-width:480px;}
+.chips{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+  gap:10px;width:100%;margin-top:22px;
+}
+.chip{
+  text-align:left;padding:13px 15px;border:1px solid var(--border);
+  border-radius:12px;background:var(--bg);
+  transition:background .15s,border-color .15s;
+}
+.chip:hover{background:var(--bg-soft);border-color:var(--text-faint);}
+.chip b{display:block;font-size:14px;font-weight:500;}
+.chip span{display:block;font-size:12.5px;color:var(--text-faint);margin-top:3px;}
 
-/* typing */
-.typing{display:flex;gap:5px;padding:15px 16px;}
-.typing i{width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.5;animation:blink 1.3s infinite;}
-.typing i:nth-child(2){animation-delay:.18s;}.typing i:nth-child(3){animation-delay:.36s;}
-@keyframes blink{0%,70%,100%{opacity:.25;}35%{opacity:.9;}}
+/* ── Messages ───────────────────────────────────────────── */
+.turn{margin-bottom:26px;}
+.turn.user{display:flex;justify-content:flex-end;}
+.user .body{
+  background:var(--user-bubble);border-radius:20px;
+  padding:10px 17px;max-width:80%;
+  white-space:pre-wrap;word-wrap:break-word;
+}
+.who{
+  display:flex;align-items:center;gap:8px;
+  margin-bottom:7px;font-size:13px;font-weight:600;
+}
+.who .mark{width:22px;height:22px;border-radius:6px;font-size:12px;}
+.badge{
+  font-family:var(--mono);font-size:10px;font-weight:500;
+  padding:2px 7px;border-radius:5px;letter-spacing:.04em;
+  text-transform:uppercase;background:var(--accent-soft);color:var(--accent);
+}
+.bot .body{max-width:100%;word-wrap:break-word;}
 
-/* composer */
-.composer{border-top:1px solid var(--border);background:var(--bg);}
-.cwrap{max-width:780px;margin:0 auto;padding:14px 22px 10px;}
-.box{display:flex;gap:10px;align-items:flex-end;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 8px 8px 15px;transition:border-color .18s;}
-.box:focus-within{border-color:var(--cyan);}
-.box textarea{flex:1;background:none;border:none;outline:none;resize:none;color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.5;max-height:140px;padding:6px 0;}
-.box textarea::placeholder{color:var(--dim);}
-.send{height:38px;padding:0 18px;border-radius:9px;background:var(--cyan);color:#04121c;font-family:var(--mono);font-size:12px;font-weight:500;transition:opacity .18s;}
-.send:disabled{opacity:.4;cursor:not-allowed;}
-.foot{margin-top:9px;font-family:var(--mono);font-size:10px;color:var(--dim);text-align:center;}
-@media(max-width:560px){.msg{max-width:92%;}.brand .sub{display:none;}}
+/* Rendered markdown */
+.md > *:first-child{margin-top:0;}
+.md > *:last-child{margin-bottom:0;}
+.md p{margin:0 0 14px;}
+.md h1,.md h2,.md h3,.md h4{
+  margin:22px 0 10px;line-height:1.35;font-weight:600;letter-spacing:-.01em;
+}
+.md h1{font-size:22px;} .md h2{font-size:19px;}
+.md h3{font-size:17px;} .md h4{font-size:15.5px;}
+.md ul,.md ol{margin:0 0 14px;padding-left:26px;}
+.md li{margin:5px 0;}
+.md li > ul,.md li > ol{margin:5px 0 3px;}
+.md ul{list-style:disc;} .md ul ul{list-style:circle;}
+.md ol{list-style:decimal;}
+.md blockquote{
+  margin:0 0 14px;padding:2px 0 2px 16px;
+  border-left:3px solid var(--border);color:var(--text-dim);
+}
+.md hr{border:0;border-top:1px solid var(--border);margin:22px 0;}
+.md code{
+  font-family:var(--mono);font-size:.855em;
+  background:var(--accent-soft);color:var(--text);
+  padding:1.5px 5px;border-radius:5px;
+}
+.md strong{font-weight:600;}
+.md a{text-decoration:underline;text-underline-offset:2px;}
+
+/* Tables scroll rather than break the layout */
+.tw{overflow-x:auto;margin:0 0 14px;}
+.md table{border-collapse:collapse;width:100%;font-size:14px;}
+.md th,.md td{border:1px solid var(--border);padding:7px 11px;text-align:left;}
+.md th{background:var(--bg-soft);font-weight:600;}
+
+/* Code blocks */
+.cb{
+  margin:0 0 14px;border-radius:10px;overflow:hidden;
+  border:1px solid var(--border-soft);background:var(--code-bg);
+}
+.cb-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:6px 12px;background:var(--code-head);
+  font-family:var(--mono);font-size:11.5px;color:var(--text-faint);
+}
+.cb-copy{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:11.5px;color:var(--text-faint);padding:3px 7px;border-radius:5px;
+}
+.cb-copy:hover{color:var(--text);background:var(--border-soft);}
+.cb pre{margin:0;padding:13px 14px;overflow-x:auto;}
+.cb code{
+  background:none;padding:0;font-family:var(--mono);
+  font-size:13px;line-height:1.6;color:var(--code-text);white-space:pre;
+}
+
+/* Message footer: actions + telemetry */
+.foot{
+  display:flex;align-items:center;gap:12px;margin-top:10px;
+  font-family:var(--mono);font-size:11.5px;color:var(--text-faint);
+}
+.act{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:4px 8px;border-radius:6px;color:var(--text-faint);
+  font-family:var(--sans);font-size:12px;
+  opacity:0;transition:opacity .15s,background .15s,color .15s;
+}
+.turn:hover .act,.act:focus-visible{opacity:1;}
+.act:hover{background:var(--bg-soft);color:var(--text);}
+.act svg{width:14px;height:14px;}
+@media (hover:none){.act{opacity:1;}}
+
+.notice{
+  display:flex;gap:9px;align-items:flex-start;
+  margin-top:12px;padding:9px 12px;border-radius:9px;
+  background:var(--danger-soft);color:var(--danger);font-size:13px;line-height:1.5;
+}
+.err .body{color:var(--danger);}
+
+/* Typing indicator */
+.dots{display:inline-flex;gap:5px;padding:6px 0;}
+.dots i{
+  width:7px;height:7px;border-radius:50%;background:var(--text-faint);
+  animation:pulse 1.3s infinite;
+}
+.dots i:nth-child(2){animation-delay:.18s;}
+.dots i:nth-child(3){animation-delay:.36s;}
+@keyframes pulse{0%,70%,100%{opacity:.25;}35%{opacity:.95;}}
+
+/* ── Composer ───────────────────────────────────────────── */
+.composer{flex:0 0 auto;background:var(--bg);padding:0 20px 10px;}
+.cwrap{max-width:var(--col);margin:0 auto;}
+.box{
+  display:flex;align-items:flex-end;gap:8px;
+  background:var(--bg-soft);border:1px solid var(--border);
+  border-radius:26px;padding:9px 9px 9px 18px;
+  transition:border-color .15s;
+}
+.box:focus-within{border-color:var(--text-faint);}
+.box textarea{
+  flex:1;background:none;border:none;outline:none;resize:none;
+  color:var(--text);font-family:var(--sans);font-size:16px;line-height:1.5;
+  max-height:200px;padding:6px 0;
+}
+.box textarea::placeholder{color:var(--text-faint);}
+.send{
+  width:34px;height:34px;border-radius:50%;flex:0 0 auto;
+  background:var(--text);color:var(--bg);
+  display:grid;place-items:center;transition:opacity .15s;
+}
+.send:disabled{opacity:.25;cursor:not-allowed;}
+.send svg{width:17px;height:17px;}
+.hint{
+  margin-top:8px;text-align:center;
+  font-size:11.5px;color:var(--text-faint);line-height:1.5;
+}
+.count{float:right;font-family:var(--mono);}
+.count.over{color:var(--danger);}
+
+@media (max-width:640px){
+  .col{padding:18px 14px 8px;}
+  .composer{padding:0 14px 8px;}
+  .user .body{max-width:88%;}
+  .empty h1{font-size:22px;}
+  .chips{grid-template-columns:1fr;}
+  .sub{display:none;}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;}
+}
 </style>
 </head>
 <body>
 
-<div class="hdr">
+<header class="hdr">
   <div class="brand">
-    <span class="name">Cirrus</span>
-    <span class="sub">Azure AI Assistant · GPT-4o · serverless</span>
+    <span class="mark" aria-hidden="true">C</span>
+    <span>Cirrus <span class="sub">· Azure AI Assistant</span></span>
   </div>
   <div class="spacer"></div>
   <div class="status" id="status"><span class="dot"></span><span id="status-label">connecting</span></div>
-  <button class="ghost" id="newchat">New conversation</button>
-</div>
+  <button class="iconbtn" id="theme" aria-label="Toggle light and dark theme" title="Toggle theme">
+    <svg id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></svg>
+  </button>
+  <button class="iconbtn" id="newchat" aria-label="Start a new conversation" title="New conversation">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+    </svg>
+  </button>
+</header>
 
-<div class="chat" id="chat">
-  <div class="inner" id="log">
-    <div class="msg bot" id="welcome">
-      <div class="bubble">
-        <div class="intro">Cirrus routes each message to the right mode — <b>technical</b> for Azure and architecture, <b>support</b> for issues and billing, <b>conversational</b> for everything else — and remembers the thread as you go.</div>
-        <div class="sugs">
-          <button class="sug" data-q="How would you design a multi-region architecture on Azure?"><span>01</span>Design a multi-region architecture on Azure</button>
-          <button class="sug" data-q="I was charged twice on my last invoice. Can you help?"><span>02</span>Resolve a double-charge on an invoice</button>
-          <button class="sug" data-q="When should I use Azure Functions instead of App Service?"><span>03</span>Functions vs. App Service — when to use which</button>
-        </div>
+<main class="scroll" id="scroll">
+  <div class="col" id="log">
+    <div class="empty" id="empty">
+      <h1>How can I help with Azure?</h1>
+      <p>Cirrus routes each message to a technical, support, or conversational mode, and remembers the thread as you go.</p>
+      <div class="chips">
+        <button class="chip" data-q="How would you design a multi-region architecture on Azure?">
+          <b>Design a multi-region architecture</b><span>routes to technical</span>
+        </button>
+        <button class="chip" data-q="I was charged twice on my last invoice. Can you help?">
+          <b>Resolve a double-charge on an invoice</b><span>routes to support</span>
+        </button>
+        <button class="chip" data-q="When should I use Azure Functions instead of App Service?">
+          <b>Functions vs. App Service</b><span>routes to technical</span>
+        </button>
+        <button class="chip" data-q="What can you do?">
+          <b>What can you do?</b><span>routes to conversational</span>
+        </button>
       </div>
     </div>
   </div>
-</div>
+</main>
 
 <div class="composer">
   <div class="cwrap">
     <div class="box">
-      <textarea id="input" rows="1" maxlength="2000" placeholder="Send a message" autofocus></textarea>
-      <button class="send" id="send">Send</button>
+      <textarea id="input" rows="1" maxlength="2000" placeholder="Message Cirrus…" autofocus aria-label="Message"></textarea>
+      <button class="send" id="send" aria-label="Send message">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>
+        </svg>
+      </button>
     </div>
-    <div class="foot">Azure Functions (Flex Consumption) · responses capped at 500 tokens · rate-limited demo</div>
+    <div class="hint">
+      Azure Functions (Flex Consumption) · GPT-4o · rate-limited demo
+      <span class="count" id="count"></span>
+    </div>
   </div>
 </div>
 
 <script>
 (() => {
-  const API = location.hostname.endsWith("github.io")
-    ? "https://func-chatbot-7qvbp8.azurewebsites.net"
-    : "http://localhost:7071";
+"use strict";
 
-  const log = document.getElementById("log");
-  const input = document.getElementById("input");
-  const sendBtn = document.getElementById("send");
-  const statusEl = document.getElementById("status");
-  const statusLabel = document.getElementById("status-label");
-  let busy = false;
+const API = location.hostname.endsWith("github.io")
+  ? "https://func-chatbot-7qvbp8.azurewebsites.net"
+  : "http://localhost:7071";
 
-  // The conversation ID is a bearer capability — whoever holds it can read
-  // that thread. The server mints it (256-bit CSPRNG) and returns it on the
-  // first reply; we just persist whatever we're given. Previously this was
-  // Math.random() with ~41 bits, which was enumerable.
-  let userId = localStorage.getItem("cirrus.uid") || null;
-  const MAX_CHARS = 2000;  // must match MAX_MESSAGE_CHARS server-side
+const MAX_CHARS = 2000;   // must match MAX_MESSAGE_CHARS server-side
+const INTENTS = ["support", "technical", "conversational"];
 
-  const esc = s => s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-  function fmt(t){
-    let h = esc(t);
-    h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
-    return h;
-  }
-  const scroll = () => requestAnimationFrame(() => { const c = document.getElementById("chat"); c.scrollTop = c.scrollHeight; });
+const $ = id => document.getElementById(id);
+const scroller = $("scroll"), log = $("log"), input = $("input"),
+      sendBtn = $("send"), statusEl = $("status"), statusLabel = $("status-label"),
+      counter = $("count");
 
-  function addUser(text){
-    const el = document.createElement("div");
-    el.className = "msg user";
-    el.innerHTML = '<div class="bubble"></div>';
-    el.querySelector(".bubble").textContent = text;
-    log.appendChild(el); scroll();
-  }
-  function addBot(text, intent, tokens, cost, isError){
-    const el = document.createElement("div");
-    el.className = "msg bot" + (isError ? " error" : "");
-    let meta = "";
-    if (!isError && (intent || tokens != null)) {
-      // Escape and whitelist anything coming off the wire before it reaches
-      // innerHTML. `intent` is a fixed server string today, but the roadmap
-      // has a model choosing it — at which point unescaped output is XSS.
-      const safeIntent = ["support", "technical", "conversational"].includes(intent) ? intent : "";
-      const badge = safeIntent ? `<span class="badge ${safeIntent}">${esc(safeIntent)}</span>` : "";
-      const nTok = Number(tokens), nCost = Number(cost);
-      const usage = Number.isFinite(nTok)
-        ? `${nTok} tokens · $${(Number.isFinite(nCost) ? nCost : 0).toFixed(4)}`
-        : "";
-      meta = `<div class="meta">${badge}<span>${esc(usage)}</span></div>`;
-    }
-    el.innerHTML = `<div class="bubble">${isError ? esc(text) : fmt(text)}</div>${meta}`;
-    log.appendChild(el); scroll();
-  }
-  function typing(on){
-    let t = document.getElementById("typing");
-    if (on && !t) {
-      t = document.createElement("div"); t.id = "typing"; t.className = "msg bot";
-      t.innerHTML = '<div class="bubble"><div class="typing"><i></i><i></i><i></i></div></div>';
-      log.appendChild(t); scroll();
-    } else if (!on && t) { t.remove(); }
-  }
+let busy = false;
+// The conversation ID is a bearer capability minted by the server (256-bit).
+// We only ever store and echo what we were given.
+let userId = localStorage.getItem("cirrus.uid") || null;
 
-  async function health(){
-    try {
-      const r = await fetch(API + "/api/health");
-      statusEl.className = "status " + (r.ok ? "online" : "offline");
-      statusLabel.textContent = r.ok ? "online" : "degraded";
-    } catch {
-      statusEl.className = "status offline";
-      statusLabel.textContent = "waking";
-    }
-  }
+/* ── Theme ─────────────────────────────────────────────── */
+const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>';
+const MOON = '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>';
+function applyTheme(t){
+  if (t) document.documentElement.setAttribute("data-theme", t);
+  const dark = (document.documentElement.getAttribute("data-theme") || "")
+    ? document.documentElement.getAttribute("data-theme") === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
+  $("theme-icon").innerHTML = dark ? SUN : MOON;
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#212121" : "#ffffff";
+}
+applyTheme(localStorage.getItem("cirrus.theme"));
+$("theme").addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme")
+    || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark";
+  localStorage.setItem("cirrus.theme", next);
+  applyTheme(next);
+});
 
-  async function send(text){
-    if (busy || !text.trim()) return;
-    if (text.length > MAX_CHARS) {
-      addBot(`That message is ${text.length} characters — this demo accepts up to ${MAX_CHARS}.`, null, null, null, true);
-      return;
-    }
-    const w = document.getElementById("welcome"); if (w) w.remove();
-    busy = true; sendBtn.disabled = true;
-    addUser(text);
-    input.value = ""; input.style.height = "auto";
-    typing(true);
-    try {
-      const payload = { message: text };
-      if (userId) payload.userId = userId;   // omit on first turn; server mints it
-      const r = await fetch(API + "/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      typing(false);
-      if (r.status === 429) {
-        addBot("Rate limit reached for this demo — give it a minute and try again. The cap keeps a public endpoint from running up the OpenAI bill.", null, null, null, true);
-      } else if (!r.ok) {
-        const e = await r.json().catch(() => ({}));
-        addBot(e.error || `The service returned ${r.status}. Try again shortly.`, null, null, null, true);
-      } else {
-        const d = await r.json();
-        // Adopt the server-issued conversation ID (first turn, or after rotation).
-        if (d.userId && d.userId !== userId) {
-          userId = d.userId;
-          localStorage.setItem("cirrus.uid", userId);
-        }
-        addBot(d.response, d.intent, d.tokensUsed, d.estimatedCostUSD, false);
-        statusEl.className = "status online"; statusLabel.textContent = "online";
-      }
-    } catch {
-      typing(false);
-      addBot("Could not reach the service — it may be waking from a cold start. Try again in a few seconds.", null, null, null, true);
-    } finally {
-      busy = false; sendBtn.disabled = false; input.focus();
-    }
-  }
+/* ── Markdown ──────────────────────────────────────────────
+   Everything is HTML-escaped FIRST, then structure is added.
+   Because escaping precedes parsing, no sequence in the model's
+   output can produce a tag we didn't write ourselves. Link hrefs
+   are additionally restricted to http/https. */
+const esc = s => String(s).replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-  sendBtn.addEventListener("click", () => send(input.value));
-  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input.value); } });
-  input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
-  document.querySelectorAll(".sug").forEach(b => b.addEventListener("click", () => send(b.dataset.q)));
-  document.getElementById("newchat").addEventListener("click", () => {
-    // Drop the ID entirely; the server mints a fresh one on the next turn.
-    userId = null; localStorage.removeItem("cirrus.uid");
-    log.innerHTML = ""; addBot("New conversation started. The previous thread's memory is cleared.", null, null, null, false);
-    input.focus();
+function inline(s){
+  // Order matters: code spans are extracted first so their contents
+  // are never treated as emphasis or link syntax.
+  const spans = [];
+  s = s.replace(/`([^`]+)`/g, (_, c) => {
+    spans.push(c);
+    return "<" + (spans.length - 1) + ">";
   });
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+       .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+       .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
+  return s.replace(/<(\d+)>/g, (_, n) => "<code>" + spans[n] + "</code>");
+}
 
-  health();
+function renderMarkdown(src){
+  // Escaping happens exactly once, here. parseBlocks then works on
+  // already-escaped lines, which is why nested structures recurse into
+  // parseBlocks rather than back into this function — going through here
+  // twice would double-escape and print &amp;gt; on screen.
+  return parseBlocks(esc(src).replace(/\r\n?/g, "\n").split("\n"));
+}
+
+function parseBlocks(lines){
+  let out = "", i = 0;
+
+  const isUL = l => /^(\s*)[-*+]\s+/.test(l);
+  const isOL = l => /^(\s*)\d+[.)]\s+/.test(l);
+  const indentOf = l => (l.match(/^\s*/)[0].length);
+
+  function list(depth){
+    const ordered = isOL(lines[i]);
+    let html = ordered ? "<ol>" : "<ul>";
+    while (i < lines.length){
+      const l = lines[i];
+      if (!isUL(l) && !isOL(l)) break;
+      if (indentOf(l) < depth) break;
+      if (indentOf(l) > depth){ html += list(indentOf(l)); continue; }
+      if (isOL(l) !== ordered) break;
+      html += "<li>" + inline(l.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""));
+      i++;
+      // A nested list belongs inside the <li> that precedes it.
+      if (i < lines.length && (isUL(lines[i]) || isOL(lines[i])) && indentOf(lines[i]) > depth){
+        html += list(indentOf(lines[i]));
+      }
+      html += "</li>";
+    }
+    return html + (ordered ? "</ol>" : "</ul>");
+  }
+
+  while (i < lines.length){
+    const line = lines[i];
+
+    if (!line.trim()){ i++; continue; }
+
+    // Fenced code
+    const fence = line.match(/^\s*```\s*([\w+-]*)\s*$/);
+    if (fence){
+      const lang = fence[1] || "";
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out += `<div class="cb"><div class="cb-head"><span>${lang || "code"}</span>`
+           + `<button class="cb-copy" type="button">`
+           + `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">`
+           + `<rect x="9" y="9" width="13" height="13" rx="2"/>`
+           + `<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy</button></div>`
+           + `<pre><code>${buf.join("\n")}</code></pre></div>`;
+      continue;
+    }
+
+    // Heading
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h){
+      const lvl = Math.min(h[1].length + 1, 4);
+      out += `<h${lvl}>${inline(h[2])}</h${lvl}>`; i++; continue;
+    }
+
+    // Horizontal rule
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)){ out += "<hr>"; i++; continue; }
+
+    // Table: a header row followed by a |---|---| separator
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length
+        && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])){
+      const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      let html = "<div class=\"tw\"><table><thead><tr>";
+      cells(line).forEach(c => html += `<th>${inline(c)}</th>`);
+      html += "</tr></thead><tbody>";
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])){
+        html += "<tr>";
+        cells(lines[i]).forEach(c => html += `<td>${inline(c)}</td>`);
+        html += "</tr>"; i++;
+      }
+      out += html + "</tbody></table></div>";
+      continue;
+    }
+
+    // Blockquote. The text is already escaped at this point, so the marker
+    // on the page is "&gt;" — matching a bare ">" here never fires.
+    if (/^\s*&gt;\s?/.test(line)){
+      const buf = [];
+      while (i < lines.length && /^\s*&gt;\s?/.test(lines[i]))
+        buf.push(lines[i++].replace(/^\s*&gt;\s?/, ""));
+      out += `<blockquote>${parseBlocks(buf)}</blockquote>`;
+      continue;
+    }
+
+    // Lists
+    if (isUL(line) || isOL(line)){ out += list(indentOf(line)); continue; }
+
+    // Paragraph: consume until a blank line or the start of another block
+    const buf = [];
+    while (i < lines.length && lines[i].trim()
+           && !isUL(lines[i]) && !isOL(lines[i])
+           && !/^\s*(?:```|#{1,6}\s|&gt;|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(lines[i])){
+      buf.push(lines[i++]);
+    }
+    if (buf.length) out += `<p>${inline(buf.join(" "))}</p>`;
+  }
+  return out;
+}
+
+/* ── Rendering ─────────────────────────────────────────── */
+const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+function scroll(force){
+  if (force || atBottom())
+    requestAnimationFrame(() => scroller.scrollTop = scroller.scrollHeight);
+}
+const dropEmpty = () => { const e = $("empty"); if (e) e.remove(); };
+
+function addUser(text){
+  dropEmpty();
+  const el = document.createElement("div");
+  el.className = "turn user";
+  el.innerHTML = '<div class="body"></div>';
+  el.querySelector(".body").textContent = text;   // never parsed as markdown
+  log.appendChild(el); scroll(true);
+}
+
+const ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+function addBot(d){
+  dropEmpty();
+  const el = document.createElement("div");
+  el.className = "turn bot";
+  const intent = INTENTS.includes(d.intent) ? d.intent : "";
+  const badge = intent ? `<span class="badge">${esc(intent)}</span>` : "";
+  el.innerHTML =
+    `<div class="who"><span class="mark" aria-hidden="true">C</span>Cirrus ${badge}</div>` +
+    `<div class="body md"></div>`;
+  el.querySelector(".body").innerHTML = renderMarkdown(d.response || "");
+
+  // The backend caps completions; say so rather than appearing to stop mid-thought.
+  if (d.truncated){
+    const n = document.createElement("div");
+    n.className = "notice";
+    n.textContent = "This reply hit the demo's 500-token cap and was cut short. Ask a narrower question for a complete answer.";
+    el.appendChild(n);
+  }
+
+  const foot = document.createElement("div");
+  foot.className = "foot";
+  const copy = document.createElement("button");
+  copy.className = "act"; copy.type = "button";
+  copy.innerHTML = ICON_COPY + "<span>Copy</span>";
+  copy.addEventListener("click", async () => {
+    try{
+      await navigator.clipboard.writeText(d.response || "");
+      copy.querySelector("span").textContent = "Copied";
+      setTimeout(() => copy.querySelector("span").textContent = "Copy", 1600);
+    }catch{ copy.querySelector("span").textContent = "Press ⌘C"; }
+  });
+  foot.appendChild(copy);
+
+  if (Number.isFinite(Number(d.tokensUsed))){
+    const t = document.createElement("span");
+    const ms = d.latencyMs ? ` · ${(d.latencyMs / 1000).toFixed(1)}s` : "";
+    t.textContent = `${Number(d.tokensUsed)} tokens · $${Number(d.estimatedCostUSD || 0).toFixed(4)}${ms}`;
+    foot.appendChild(t);
+  }
+  el.appendChild(foot);
+  log.appendChild(el); scroll();
+}
+
+function addError(text){
+  dropEmpty();
+  const el = document.createElement("div");
+  el.className = "turn bot err";
+  el.innerHTML = `<div class="who"><span class="mark" aria-hidden="true">C</span>Cirrus</div><div class="body"></div>`;
+  el.querySelector(".body").textContent = text;
+  log.appendChild(el); scroll(true);
+}
+
+function typing(on){
+  let t = $("typing");
+  if (on && !t){
+    t = document.createElement("div");
+    t.id = "typing"; t.className = "turn bot";
+    t.innerHTML = `<div class="who"><span class="mark" aria-hidden="true">C</span>Cirrus</div>` +
+                  `<div class="dots"><i></i><i></i><i></i></div>`;
+    log.appendChild(t); scroll(true);
+  } else if (!on && t){ t.remove(); }
+}
+
+// Copy buttons inside code blocks (delegated: blocks are created dynamically)
+log.addEventListener("click", e => {
+  const btn = e.target.closest(".cb-copy");
+  if (!btn) return;
+  const code = btn.closest(".cb").querySelector("code");
+  navigator.clipboard.writeText(code.textContent).then(() => {
+    const prev = btn.lastChild.textContent;
+    btn.lastChild.textContent = "Copied";
+    setTimeout(() => btn.lastChild.textContent = prev, 1600);
+  }).catch(() => {});
+});
+
+/* ── Network ───────────────────────────────────────────── */
+async function health(){
+  try{
+    const r = await fetch(API + "/api/health");
+    statusEl.className = "status " + (r.ok ? "online" : "offline");
+    statusLabel.textContent = r.ok ? "online" : "degraded";
+  }catch{
+    statusEl.className = "status offline";
+    statusLabel.textContent = "waking";
+  }
+}
+
+async function send(text){
+  text = text.trim();
+  if (busy || !text) return;
+  if (text.length > MAX_CHARS){
+    addError(`That message is ${text.length} characters; this demo accepts up to ${MAX_CHARS}.`);
+    return;
+  }
+  busy = true; sendBtn.disabled = true;
+  addUser(text);
+  input.value = ""; autosize(); updateCount();
+  typing(true);
+
+  const t0 = performance.now();
+  try{
+    const payload = { message: text };
+    if (userId) payload.userId = userId;      // omitted on turn one; the server mints it
+    const r = await fetch(API + "/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    typing(false);
+
+    if (r.status === 429){
+      addError("Rate limit reached for this demo — give it a minute. The cap is what keeps a public endpoint from running up an OpenAI bill.");
+    } else if (!r.ok){
+      const e = await r.json().catch(() => ({}));
+      addError(e.error || `The service returned ${r.status}. Try again shortly.`);
+    } else {
+      const d = await r.json();
+      if (d.userId && d.userId !== userId){
+        userId = d.userId;
+        localStorage.setItem("cirrus.uid", userId);
+      }
+      d.latencyMs = performance.now() - t0;
+      addBot(d);
+      statusEl.className = "status online"; statusLabel.textContent = "online";
+    }
+  }catch{
+    typing(false);
+    addError("Couldn't reach the service — it may be waking from a cold start. Try again in a few seconds.");
+  }finally{
+    busy = false; sendBtn.disabled = false; input.focus();
+  }
+}
+
+/* ── Composer behaviour ────────────────────────────────── */
+function autosize(){
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 200) + "px";
+}
+function updateCount(){
+  const n = input.value.length;
+  counter.textContent = n > MAX_CHARS - 300 ? `${n}/${MAX_CHARS}` : "";
+  counter.classList.toggle("over", n >= MAX_CHARS);
+}
+input.addEventListener("input", () => { autosize(); updateCount(); });
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(input.value); }
+});
+sendBtn.addEventListener("click", () => send(input.value));
+document.querySelectorAll(".chip").forEach(b =>
+  b.addEventListener("click", () => send(b.dataset.q)));
+
+$("newchat").addEventListener("click", () => {
+  userId = null; localStorage.removeItem("cirrus.uid");
+  log.innerHTML = "";
+  addError("New conversation started. The previous thread's memory is cleared.");
+  log.lastChild.classList.remove("err");
   input.focus();
+});
+
+health();
+input.focus();
 })();
 </script>
 </body>

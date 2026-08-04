@@ -115,7 +115,8 @@ def handle(req: func.HttpRequest) -> func.HttpResponse:
             "intent": intent,
             "userId": user_id,
             "tokensUsed": tokens_used,
-            "estimatedCostUSD": cost_estimate
+            "estimatedCostUSD": cost_estimate,
+            "truncated": bool(usage.get("truncated"))
         }),
         mimetype="application/json",
         status_code=200

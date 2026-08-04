@@ -114,6 +114,9 @@ def generate_response(system_prompt: str, conversation_messages: list) -> tuple:
         "prompt_tokens":     response.usage.prompt_tokens,
         "completion_tokens": response.usage.completion_tokens,
         "total_tokens":      response.usage.total_tokens,
+        # Surfaced to the client so a capped reply can say so, rather than
+        # appearing to stop mid-sentence for no reason.
+        "truncated":         choice.finish_reason == "length",
     }
 
     logger.info("OpenAI response received. Tokens: %d", usage["total_tokens"])

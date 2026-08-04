@@ -2,7 +2,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 4.0"  # v4 required for azurerm_function_app_flex_consumption
+      version = "~> 4.0" # v4 required for azurerm_function_app_flex_consumption
     }
     random = {
       source  = "hashicorp/random"
@@ -13,7 +13,7 @@ terraform {
 }
 
 provider "azurerm" {
-  subscription_id = var.subscription_id  # Required by azurerm v4
+  subscription_id = var.subscription_id # Required by azurerm v4
   features {
     key_vault {
       purge_soft_delete_on_destroy    = true
@@ -57,7 +57,7 @@ resource "azurerm_storage_account" "functions" {
   resource_group_name      = azurerm_resource_group.main.name
   location                 = var.location
   account_tier             = "Standard"
-  account_replication_type = "LRS"  # Locally redundant — cheapest for dev/portfolio
+  account_replication_type = "LRS" # Locally redundant — cheapest for dev/portfolio
   tags                     = local.tags
 }
 
@@ -69,7 +69,7 @@ resource "azurerm_log_analytics_workspace" "main" {
   resource_group_name = azurerm_resource_group.main.name
   location            = var.location
   sku                 = "PerGB2018"
-  retention_in_days   = 30  # Keep costs low — only 30 days of logs
+  retention_in_days   = 30 # Keep costs low — only 30 days of logs
   tags                = local.tags
 }
 
@@ -92,7 +92,7 @@ resource "azurerm_service_plan" "functions" {
   resource_group_name = azurerm_resource_group.main.name
   location            = var.location
   os_type             = "Linux"
-  sku_name            = "FC1"  # FC1 = Flex Consumption (serverless, current generation)
+  sku_name            = "FC1" # FC1 = Flex Consumption (serverless, current generation)
   tags                = local.tags
 }
 
@@ -117,11 +117,17 @@ resource "azurerm_function_app_flex_consumption" "main" {
   runtime_name    = "python"
   runtime_version = "3.12"
 
-  instance_memory_in_mb  = 2048
-  maximum_instance_count = 40
+  instance_memory_in_mb = 2048
+
+  # Rate-limit state in the app is per-instance, so the effective global
+  # cap is (limit x instance count). At 40 this turned a documented
+  # 45 req/min into 1,800 req/min against an anonymous, billable
+  # GPT-4o endpoint. Keep this low for a public demo; raise it only
+  # alongside a shared limiter (APIM / Front Door / Redis).
+  maximum_instance_count = 2
 
   identity {
-    type = "SystemAssigned"  # Managed identity — lets the app read Key Vault without passwords
+    type = "SystemAssigned" # Managed identity — lets the app read Key Vault without passwords
   }
 
   site_config {
@@ -161,11 +167,11 @@ resource "azurerm_cosmosdb_account" "main" {
   kind                = "GlobalDocumentDB"
 
   capabilities {
-    name = "EnableServerless"  # Serverless mode — no minimum RU/s reservation
+    name = "EnableServerless" # Serverless mode — no minimum RU/s reservation
   }
 
   consistency_policy {
-    consistency_level = "Session"  # Balanced: consistent reads within session, low cost
+    consistency_level = "Session" # Balanced: consistent reads within session, low cost
   }
 
   geo_location {
@@ -187,19 +193,16 @@ resource "azurerm_cosmosdb_sql_container" "conversations" {
   resource_group_name = azurerm_resource_group.main.name
   account_name        = azurerm_cosmosdb_account.main.name
   database_name       = azurerm_cosmosdb_sql_database.main.name
-  partition_key_paths = ["/userId"]  # Partition by user — ensures fast lookups per user
+  partition_key_paths = ["/userId"] # Partition by user — ensures fast lookups per user
 
   # Auto-delete conversations older than 90 days (saves storage cost)
-  default_ttl = 7776000  # 90 days in seconds
+  default_ttl = 7776000 # 90 days in seconds
 }
 
-resource "azurerm_cosmosdb_sql_container" "user_profiles" {
-  name                = "user_profiles"
-  resource_group_name = azurerm_resource_group.main.name
-  account_name        = azurerm_cosmosdb_account.main.name
-  database_name       = azurerm_cosmosdb_sql_database.main.name
-  partition_key_paths = ["/userId"]
-}
+# NOTE: a "user_profiles" container used to be provisioned here for
+# get_user_profile()/save_user_profile() in cosmos_client.py. Neither
+# function was ever called, so both the code and this container have
+# been removed rather than left as dead infrastructure.
 
 # ─────────────────────────────────────────────
 # Key Vault (secrets management)
@@ -213,7 +216,7 @@ resource "azurerm_key_vault" "main" {
   enabled_for_disk_encryption = false
   tenant_id                   = data.azurerm_client_config.current.tenant_id
   soft_delete_retention_days  = 7
-  purge_protection_enabled    = false  # Set true for production/compliance
+  purge_protection_enabled    = false # Set true for production/compliance
   sku_name                    = "standard"
   tags                        = local.tags
 }

@@ -13,19 +13,23 @@
 
 ## Overview
 
-A production-grade AI chatbot that demonstrates three key Cloud Solutions Architect patterns:
+An AI chatbot demonstrating three Cloud Solutions Architect patterns:
 
 - **Serverless architecture** — Azure Functions (Flex Consumption plan), scales to zero, pay-per-execution
-- **Persistent conversation memory** — Cosmos DB serverless, stores full conversation history per user
-- **Cost-optimized AI** — Azure OpenAI GPT-4o with token tracking and cost logging per request
+- **Conversation memory** — Cosmos DB serverless, replaying the last 10 messages per conversation
+- **Cost-aware AI** — Azure OpenAI GPT-4o with token tracking and cost logging per request
 
 ### Bot Modes
 
+Intent is detected by keyword scoring, which selects one of three system prompts.
+All three are prompt personas — there is no ticketing system, knowledge base, or
+human queue behind them.
+
 | Mode | Trigger | Behaviour |
 |------|---------|-----------|
-| **Support** | Help requests, errors, billing | FAQ lookup, ticket creation, human escalation |
-| **Technical** | Azure / architecture questions | Senior cloud architect guidance, best practices |
-| **Conversational** | General chat | Friendly open dialogue, routes to specialist modes |
+| **Support** | Help requests, errors, billing | Troubleshooting tone, step-by-step answers |
+| **Technical** | Azure / architecture questions | Cloud architecture guidance, best practices |
+| **Conversational** | General chat | Friendly open dialogue, suggests switching modes |
 
 ---
 
@@ -33,7 +37,7 @@ A production-grade AI chatbot that demonstrates three key Cloud Solutions Archit
 
 ```mermaid
 flowchart TB
-    U["User<br/>(Web Chat demo / Teams / REST API)"]
+    U["User<br/>(Web Chat demo / REST API)"]
 
     subgraph AZ["Azure — provisioned via Terraform"]
         FN["Azure Function App<br/>Flex Consumption · Python 3.12<br/>POST /api/chat · GET /api/health"]
@@ -69,33 +73,38 @@ flowchart TB
 | Layer | Service | Why |
 |-------|---------|-----|
 | Compute | Azure Functions (Flex Consumption) | Current-gen serverless, $0 when idle, auto-scale |
-| AI | Azure OpenAI GPT-4o | Enterprise-grade, private networking, Azure-native |
-| Database | Cosmos DB Serverless | Pay per RU consumed, perfect for bursty chat traffic |
-| Secrets | Azure Key Vault | Zero secrets in code or environment |
-| Monitoring | Application Insights | Request traces, token usage, cost metrics |
+| AI | Azure OpenAI GPT-4o | Azure-native, data stays in the subscription |
+| Database | Cosmos DB Serverless | Pay per RU consumed, suits bursty chat traffic |
+| Secrets | Azure Key Vault | No secrets in source control; injected at runtime via Key Vault references |
+| Monitoring | Application Insights | Request traces, token usage, cost logging |
 | IaC | Terraform | Repeatable, auditable infrastructure |
 | CI/CD | GitHub Actions | Auto-deploy on push to main |
 
 ---
 
-## Cost Analysis
+## Cost
 
-### Monthly estimates (East US, 2026 pricing)
+> **Note:** this section previously carried a table of monthly cost estimates.
+> They were not derived from measurement or from the Azure pricing calculator,
+> so they have been removed rather than left to look authoritative. The app
+> logs real per-request cost to Application Insights — those figures will
+> replace this section once there is enough data to quote honestly.
+>
+> The pricing constants in `token_counter.py` are also flagged as unverified;
+> see `PRICING_LAST_VERIFIED` in that file.
 
-| Usage Level | Active Users | Conversations/day | Est. Monthly Cost |
-|-------------|-------------|------------------|-------------------|
-| Light (dev) | 1–10 | <20 | ~$45–$70 |
-| Moderate (portfolio demo) | 10–50 | 50–100 | ~$80–$130 |
-| Production | 100–500 | 500+ | ~$200–$400 |
+### Cost controls implemented
 
-### Cost optimizations implemented
-
-1. **Flex Consumption Functions over App Service** — No always-on VM. Scales to zero. Saves ~$55/month at light usage.
-2. **Cosmos DB serverless** — No minimum RU/s reservation. ~$0.25/million RUs vs ~$24/month provisioned.
-3. **Conversation window limit** — Only last 10 messages loaded per request. Caps token input costs.
-4. **Max tokens capped at 500** — Prevents runaway output token costs.
-5. **TTL on conversations** — Cosmos DB auto-deletes messages after 90 days. Saves storage costs.
-6. **Token cost logging** — Every request logs estimated cost to Application Insights for monitoring.
+1. **Flex Consumption Functions over App Service** — no always-on compute; scales to zero
+2. **Cosmos DB serverless** — no minimum RU/s reservation, so idle time costs nothing
+3. **Conversation window limit** — only the last 10 messages are replayed, capping input tokens
+4. **Max tokens capped at 500** — bounds output cost per reply
+5. **Message length capped at 2,000 characters** — bounds input cost per request
+6. **Rate limiting** — per-IP and global sliding windows on the anonymous endpoint
+7. **`maximum_instance_count = 2`** — limiter state is per-instance, so the instance
+   cap is what makes the documented rate limit meaningful
+8. **TTL on conversations** — Cosmos DB auto-deletes messages after 90 days
+9. **Token cost logging** — every request logs estimated cost to Application Insights
 
 ---
 
@@ -117,7 +126,7 @@ cd azure-ai-chatbot
 # 2. Python environment
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r function_app/requirements.txt
+pip install -r requirements-dev.txt   # runtime deps + pytest
 
 # 3. Local settings
 cp function_app/local.settings.json.example function_app/local.settings.json
@@ -149,9 +158,19 @@ The demo UI is a zero-dependency, single-file page ([`webchat/index.html`](webch
 
 How the demo stays cheap and safe while being publicly accessible:
 
-- `/api/chat` is anonymous **by design** for the demo, but cost exposure is fenced: 500 max output tokens, 10-message history window, per-request cost logging
-- CORS on the Function App only allows the GitHub Pages origin and localhost
-- App Insights tracks cost per hour/day — any abuse is visible immediately
+- `/api/chat` is anonymous **by design** for the demo, but cost exposure is fenced:
+  500 max output tokens, 2,000-character input cap, 10-message history window
+- **Rate limiting** — per-IP and global sliding windows, plus `maximum_instance_count = 2`
+  so the per-instance limiter state can't be multiplied by a large scale-out
+- **Conversation IDs are minted server-side** (256-bit CSPRNG) and returned to the
+  client. They are bearer capabilities, so they have to be unguessable
+- CORS on the Function App only allows the GitHub Pages origin and localhost.
+  Note this constrains *browsers* only — it is not a control against direct calls
+- App Insights receives per-request cost logs, so abuse shows up in the data
+
+Known limits, stated plainly: the rate limiter holds state in memory per instance,
+so it is not a shared counter. A production system would enforce this at the edge
+(API Management, Front Door rules, or a shared Redis store).
 
 ### Run the UI locally
 
@@ -204,24 +223,33 @@ func azure functionapp publish <function-app-name-from-terraform-output>
 ## Design Decisions
 
 **Why Azure Functions (Flex Consumption) over App Service?**  
-For a chatbot with variable traffic (nobody chatting at 3 AM), Functions scale to zero and save ~$55/month vs. the cheapest App Service plan. This project uses the **Flex Consumption** plan — the current-generation serverless SKU that replaces the now-retiring Linux Consumption (Y1). Flex offers faster, more configurable scaling and a per-region memory quota model, while keeping the scale-to-zero, pay-per-use economics. Any cold start is imperceptible in chat UX where users already expect ~1–2 second AI response times.
+For a chatbot with variable traffic (nobody chatting at 3 AM), Functions scale to zero, so idle hours cost nothing — where the cheapest App Service plan bills continuously whether or not anyone is chatting. This project uses the **Flex Consumption** plan — the current-generation serverless SKU that replaces the now-retiring Linux Consumption (Y1). Flex offers faster, more configurable scaling and a per-region memory quota model, while keeping the scale-to-zero, pay-per-use economics. Any cold start is imperceptible in chat UX where users already expect ~1–2 second AI response times.
 
 **Why Cosmos DB serverless over provisioned?**  
 Chatbot traffic is bursty and unpredictable. Provisioned throughput requires a minimum reservation (~$24/month for 400 RU/s). At portfolio-scale usage (<100M RUs/month), serverless is always cheaper.
 
 **Why keyword-based intent detection?**  
-Phase 1 uses keyword matching because it's free (no API call) and fast (<1ms). For a portfolio demo it's sufficient. A production system would upgrade to a dedicated classifier or GPT-based intent detection for higher accuracy on ambiguous inputs.
+Keyword scoring is free (no API call) and fast (<1ms), which is the right trade for a demo.
+Each intent is scored by how many keywords it matches and the highest wins — first-match-wins
+made dictionary order the priority order, so "help me deploy to Azure" was classified as
+support. Matching is word-boundary anchored with common inflections, because plain substring
+matching fired on "rapid" (contains "api") and "escalate" (contains "scale").
+
+The limits are real: it cannot read context, and a question with no keywords falls back to
+conversational. A production system would use a dedicated classifier or a model call.
 
 ---
 
 ## Monitoring
 
-Application Insights dashboard tracks:
-- Request volume and response times
-- Error rate and failure types
-- Token usage per user and per request
-- Estimated cost per hour/day/month
-- Intent distribution (support vs technical vs conversational)
+Application Insights receives, via structured logs from the function:
+- Request volume, response times, and failures (automatic)
+- Token usage per request
+- Estimated cost per request
+- Detected intent per request
+
+These are queryable in Logs (KQL) today. There is **no dashboard or workbook
+yet** — building one in Terraform is the next piece of work on this project.
 
 ---
 

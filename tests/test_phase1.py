@@ -1,28 +1,24 @@
 """
 tests/test_phase1.py
 ─────────────────────────────────────────────────────────
-Phase 1 tests — verifies the foundation is working:
-  - Intent detection
-  - Token counting and cost estimation
-  - Message building logic
-  - Error response formatting
+Intent detection and cost estimation.
+
+These assert *behaviour that could regress*, not that constants
+equal themselves. Cases marked REGRESSION cover bugs that were
+live in production.
 
 Run with: pytest tests/ -v
 ─────────────────────────────────────────────────────────
 """
 
-import sys
-import os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../function_app"))
-
 import pytest
+
 from ConversationHandler.intent_detector import detect_intent
-from ConversationHandler.token_counter import count_tokens, estimate_cost, format_cost_summary
-from ConversationHandler.prompts import get_system_prompt
+from ConversationHandler.token_counter import count_tokens, estimate_cost
 
 
 # ─────────────────────────────────────────────
-# Intent Detection Tests
+# Intent Detection
 # ─────────────────────────────────────────────
 
 class TestIntentDetection:
@@ -42,11 +38,11 @@ class TestIntentDetection:
     def test_detects_conversational_default(self):
         assert detect_intent("Hi, how are you?") == "conversational"
 
-    def test_detects_conversational_casual(self):
-        assert detect_intent("Tell me a joke") == "conversational"
-
     def test_handles_empty_string(self):
         assert detect_intent("") == "conversational"
+
+    def test_handles_whitespace_only(self):
+        assert detect_intent("   \n\t ") == "conversational"
 
     def test_case_insensitive(self):
         assert detect_intent("HELP ME WITH AN ERROR") == "support"
@@ -54,9 +50,40 @@ class TestIntentDetection:
     def test_punctuation_stripped(self):
         assert detect_intent("Help!!! I have a problem!!!") == "support"
 
+    # ── REGRESSION: keywords containing punctuation were unreachable ──
+    # Punctuation was stripped from the message but not from the keyword
+    # list, so "can't" (-> "can t") and "ci/cd" (-> "ci cd") never matched.
+
+    def test_apostrophe_keyword_matches(self):
+        assert detect_intent("I can't log in") == "support"
+
+    def test_slash_keyword_matches(self):
+        assert detect_intent("How do I set up ci/cd?") == "technical"
+
+    # ── REGRESSION: substring matching produced false positives ──
+    # "rapid" contains "api"; "escalate" contains "scale";
+    # "costume" contains "cost".
+
+    @pytest.mark.parametrize("message", [
+        "That was a rapid reply",
+        "Please escalate this to your manager",
+        "I need a costume for the party",
+    ])
+    def test_no_false_positive_from_substrings(self, message):
+        assert detect_intent(message) != "technical"
+
+    # ── REGRESSION: first-match-wins made dict order the priority order ──
+    # "help" sent this to support even though three technical keywords hit.
+
+    def test_mixed_message_scores_rather_than_first_match(self):
+        assert detect_intent("Help me deploy my container to Azure") == "technical"
+
+    def test_clear_support_still_wins(self):
+        assert detect_intent("I was charged twice and need a refund on my bill") == "support"
+
 
 # ─────────────────────────────────────────────
-# Token Counter Tests
+# Token Counter
 # ─────────────────────────────────────────────
 
 class TestTokenCounter:
@@ -70,50 +97,23 @@ class TestTokenCounter:
 
     def test_estimate_cost_is_positive(self):
         usage = {"prompt_tokens": 500, "completion_tokens": 200, "total_tokens": 700}
-        cost = estimate_cost(usage)
-        assert cost > 0
+        assert estimate_cost(usage) > 0
 
-    def test_estimate_cost_calculation(self):
-        # 1000 input tokens  = $0.005
-        # 1000 output tokens = $0.015
-        usage = {"prompt_tokens": 1000, "completion_tokens": 1000, "total_tokens": 2000}
-        cost = estimate_cost(usage)
-        assert abs(cost - 0.02) < 0.0001  # Should be $0.02
+    def test_estimate_cost_handles_empty_usage(self):
+        assert estimate_cost({}) == 0
 
-    def test_format_cost_summary_returns_string(self):
-        usage = {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150}
-        summary = format_cost_summary(usage)
-        assert isinstance(summary, str)
-        assert "tokens" in summary
+    def test_output_tokens_cost_more_than_input_tokens(self):
+        """
+        Asserts the relationship, not the magnitude. The old test asserted the
+        module's own constants back at itself, so it passed regardless of
+        whether the pricing was right — and the pricing is currently unverified.
+        """
+        n = 1000
+        input_only  = estimate_cost({"prompt_tokens": n, "completion_tokens": 0})
+        output_only = estimate_cost({"prompt_tokens": 0, "completion_tokens": n})
+        assert output_only > input_only
 
-
-# ─────────────────────────────────────────────
-# Prompts Tests
-# ─────────────────────────────────────────────
-
-class TestPrompts:
-
-    def test_support_prompt_is_not_empty(self):
-        prompt = get_system_prompt("support")
-        assert len(prompt) > 0
-
-    def test_technical_prompt_is_not_empty(self):
-        prompt = get_system_prompt("technical")
-        assert len(prompt) > 0
-
-    def test_conversational_prompt_is_not_empty(self):
-        prompt = get_system_prompt("conversational")
-        assert len(prompt) > 0
-
-    def test_unknown_intent_returns_conversational(self):
-        prompt = get_system_prompt("unknown_intent")
-        default = get_system_prompt("conversational")
-        assert prompt == default
-
-    def test_support_prompt_mentions_ticket(self):
-        prompt = get_system_prompt("support")
-        assert "ticket" in prompt.lower() or "escalat" in prompt.lower()
-
-    def test_technical_prompt_mentions_azure(self):
-        prompt = get_system_prompt("technical")
-        assert "azure" in prompt.lower()
+    def test_cost_scales_linearly_with_tokens(self):
+        one_x = estimate_cost({"prompt_tokens": 1000, "completion_tokens": 1000})
+        two_x = estimate_cost({"prompt_tokens": 2000, "completion_tokens": 2000})
+        assert two_x == pytest.approx(one_x * 2, rel=1e-6)

@@ -52,8 +52,7 @@ def health(req: func.HttpRequest) -> func.HttpResponse:
     """
     GET /api/health
     Simple health check — useful for monitoring and demos.
-    Anonymous (no key) so uptime monitors can reach it; the chat
-    endpoint stays key-protected at FUNCTION auth level.
+    Anonymous (no key) so uptime monitors can reach it.
     """
     return func.HttpResponse(
         '{"status": "healthy", "service": "azure-chatbot"}',

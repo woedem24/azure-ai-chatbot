@@ -13,8 +13,9 @@ build/
 local.settings.json
 
 # Terraform — state and sensitive variable files (NEVER commit)
+# .terraform.lock.hcl is deliberately NOT ignored: committing it is what
+# pins provider versions so everyone gets a reproducible plan.
 terraform/.terraform/
-terraform/.terraform.lock.hcl
 terraform/terraform.tfstate
 terraform/terraform.tfstate.backup
 terraform/terraform.tfvars
@@ -24,7 +25,7 @@ terraform/terraform.tfvars
 .env.local
 
 # IDE
-.vscode/
+
 .idea/
 *.swp
 *.swo
@@ -43,3 +44,6 @@ htmlcov/
 # Virtualenvs (any name)
 .venv/
 env/
+
+# Local working notes — not for the public repo
+AGENTS.md

@@ -1,21 +1,20 @@
+# Runtime dependencies ONLY — this file is what gets deployed to Azure.
+# Test and tooling dependencies live in ../requirements-dev.txt so they are
+# not shipped into the production package.
+
 # Azure Functions runtime
 azure-functions==1.21.3
 
 # Azure SDK — Cosmos DB
 azure-cosmos==4.7.0
 
-# Azure SDK — Key Vault (used for local dev; production uses managed identity)
-azure-keyvault-secrets==4.8.0
-azure-identity==1.17.1
-
 # OpenAI Python SDK (supports Azure OpenAI)
 openai==1.51.0
-# Pin httpx — openai 1.51 is incompatible with httpx>=0.28 (removed the 'proxies' arg)
+# Pin httpx — openai 1.51 is incompatible with httpx>=0.28 (removed the 'proxies' arg).
+# Upgrading openai past 1.55 lets this pin be dropped.
 httpx==0.27.2
 
-# Environment variable loading for local development
-python-dotenv==1.0.1
-
-# Testing
-pytest==8.3.2
-pytest-asyncio==0.23.8
+# NOTE: azure-keyvault-secrets and azure-identity were listed here but never
+# imported. Secrets reach the app as Key Vault *references*, which the Functions
+# host resolves into app settings — so the app only ever calls os.getenv.
+# Re-add them if the app starts talking to Key Vault directly.

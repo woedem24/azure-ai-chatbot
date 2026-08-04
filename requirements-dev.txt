@@ -1,0 +1,8 @@
+# Development and CI dependencies.
+# Kept out of function_app/requirements.txt so they are never deployed —
+# every package in the production package is extra attack surface and
+# extra cold-start weight.
+
+-r function_app/requirements.txt
+
+pytest==8.3.2

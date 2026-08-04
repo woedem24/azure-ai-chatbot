@@ -108,7 +108,7 @@ button{font-family:inherit;border:none;background:none;cursor:pointer;color:inhe
 <div class="composer">
   <div class="cwrap">
     <div class="box">
-      <textarea id="input" rows="1" placeholder="Send a message" autofocus></textarea>
+      <textarea id="input" rows="1" maxlength="2000" placeholder="Send a message" autofocus></textarea>
       <button class="send" id="send">Send</button>
     </div>
     <div class="foot">Azure Functions (Flex Consumption) · responses capped at 500 tokens · rate-limited demo</div>
@@ -128,8 +128,12 @@ button{font-family:inherit;border:none;background:none;cursor:pointer;color:inhe
   const statusLabel = document.getElementById("status-label");
   let busy = false;
 
-  let userId = localStorage.getItem("cirrus.uid");
-  if (!userId) { userId = "web-" + Math.random().toString(36).slice(2, 10); localStorage.setItem("cirrus.uid", userId); }
+  // The conversation ID is a bearer capability — whoever holds it can read
+  // that thread. The server mints it (256-bit CSPRNG) and returns it on the
+  // first reply; we just persist whatever we're given. Previously this was
+  // Math.random() with ~41 bits, which was enumerable.
+  let userId = localStorage.getItem("cirrus.uid") || null;
+  const MAX_CHARS = 2000;  // must match MAX_MESSAGE_CHARS server-side
 
   const esc = s => s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
   function fmt(t){
@@ -153,9 +157,16 @@ button{font-family:inherit;border:none;background:none;cursor:pointer;color:inhe
     el.className = "msg bot" + (isError ? " error" : "");
     let meta = "";
     if (!isError && (intent || tokens != null)) {
-      const badge = intent ? `<span class="badge ${intent}">${intent}</span>` : "";
-      const usage = tokens != null ? `${tokens} tokens · $${Number(cost).toFixed(4)}` : "";
-      meta = `<div class="meta">${badge}<span>${usage}</span></div>`;
+      // Escape and whitelist anything coming off the wire before it reaches
+      // innerHTML. `intent` is a fixed server string today, but the roadmap
+      // has a model choosing it — at which point unescaped output is XSS.
+      const safeIntent = ["support", "technical", "conversational"].includes(intent) ? intent : "";
+      const badge = safeIntent ? `<span class="badge ${safeIntent}">${esc(safeIntent)}</span>` : "";
+      const nTok = Number(tokens), nCost = Number(cost);
+      const usage = Number.isFinite(nTok)
+        ? `${nTok} tokens · $${(Number.isFinite(nCost) ? nCost : 0).toFixed(4)}`
+        : "";
+      meta = `<div class="meta">${badge}<span>${esc(usage)}</span></div>`;
     }
     el.innerHTML = `<div class="bubble">${isError ? esc(text) : fmt(text)}</div>${meta}`;
     log.appendChild(el); scroll();
@@ -182,16 +193,22 @@ button{font-family:inherit;border:none;background:none;cursor:pointer;color:inhe
 
   async function send(text){
     if (busy || !text.trim()) return;
+    if (text.length > MAX_CHARS) {
+      addBot(`That message is ${text.length} characters — this demo accepts up to ${MAX_CHARS}.`, null, null, null, true);
+      return;
+    }
     const w = document.getElementById("welcome"); if (w) w.remove();
     busy = true; sendBtn.disabled = true;
     addUser(text);
     input.value = ""; input.style.height = "auto";
     typing(true);
     try {
+      const payload = { message: text };
+      if (userId) payload.userId = userId;   // omit on first turn; server mints it
       const r = await fetch(API + "/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, userId })
+        body: JSON.stringify(payload)
       });
       typing(false);
       if (r.status === 429) {
@@ -201,6 +218,11 @@ button{font-family:inherit;border:none;background:none;cursor:pointer;color:inhe
         addBot(e.error || `The service returned ${r.status}. Try again shortly.`, null, null, null, true);
       } else {
         const d = await r.json();
+        // Adopt the server-issued conversation ID (first turn, or after rotation).
+        if (d.userId && d.userId !== userId) {
+          userId = d.userId;
+          localStorage.setItem("cirrus.uid", userId);
+        }
         addBot(d.response, d.intent, d.tokensUsed, d.estimatedCostUSD, false);
         statusEl.className = "status online"; statusLabel.textContent = "online";
       }
@@ -217,7 +239,8 @@ button{font-family:inherit;border:none;background:none;cursor:pointer;color:inhe
   input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
   document.querySelectorAll(".sug").forEach(b => b.addEventListener("click", () => send(b.dataset.q)));
   document.getElementById("newchat").addEventListener("click", () => {
-    userId = "web-" + Math.random().toString(36).slice(2, 10); localStorage.setItem("cirrus.uid", userId);
+    // Drop the ID entirely; the server mints a fresh one on the next turn.
+    userId = null; localStorage.removeItem("cirrus.uid");
     log.innerHTML = ""; addBot("New conversation started. The previous thread's memory is cleared.", null, null, null, false);
     input.focus();
   });

@@ -2,48 +2,69 @@
 ConversationHandler/openai_client.py
 ─────────────────────────────────────────────────────────
 Handles all communication with Azure OpenAI.
-Includes retry logic for rate limits and transient errors.
+
+Retries are delegated to the SDK, which understands Retry-After
+headers and only retries what is actually retryable.
 ─────────────────────────────────────────────────────────
 """
 
 import os
-import time
 import logging
-from openai import AzureOpenAI, RateLimitError, APITimeoutError, APIConnectionError
+import threading
+from openai import AzureOpenAI
 
 logger = logging.getLogger(__name__)
 
 # ── Constants ─────────────────────────────────────────────
-DEPLOYMENT_NAME = os.getenv("OPENAI_DEPLOYMENT_NAME", "gpt-4o")
 MAX_TOKENS      = 500    # Keep responses concise — saves cost
 TEMPERATURE     = 0.7    # Balanced: creative but consistent
-MAX_RETRIES     = 3      # Retry up to 3 times on transient errors
-RETRY_DELAY     = 2      # Seconds between retries (doubles each attempt)
+MAX_RETRIES     = 3      # Handled by the SDK, not by hand
+REQUEST_TIMEOUT = 30.0   # Seconds. The SDK default is 600s, which would
+                         # pin a Flex Consumption worker (and its bill)
+                         # to a single hung request for ten minutes.
+
+# ── Cached client ─────────────────────────────────────────
+_client = None
+_client_lock = threading.Lock()
+
+
+def _deployment_name() -> str:
+    # Read at call time, not import time, so an app-setting change takes
+    # effect on the next request instead of requiring a restart.
+    return os.getenv("OPENAI_DEPLOYMENT_NAME", "gpt-4o")
 
 
 def _get_client() -> AzureOpenAI:
     """
-    Instantiate Azure OpenAI client.
-    Credentials are pulled from environment variables
-    (which are backed by Key Vault in production).
+    Return the cached Azure OpenAI client, building it on first use.
+
+    The client owns an HTTP connection pool; rebuilding it per request
+    threw that pool away every time and forced a new TLS handshake.
     """
-    api_key  = os.getenv("OPENAI_API_KEY")
-    endpoint = os.getenv("OPENAI_ENDPOINT")
+    global _client
+    if _client is None:
+        with _client_lock:
+            if _client is None:  # re-check: another thread may have won the race
+                api_key  = os.getenv("OPENAI_API_KEY")
+                endpoint = os.getenv("OPENAI_ENDPOINT")
 
-    if not api_key or not endpoint:
-        raise ValueError(
-            "OPENAI_API_KEY and OPENAI_ENDPOINT must be set. "
-            "Check your local.settings.json (local) or Function App config (Azure)."
-        )
+                if not api_key or not endpoint:
+                    raise ValueError(
+                        "OPENAI_API_KEY and OPENAI_ENDPOINT must be set. "
+                        "Check your local.settings.json (local) or Function App config (Azure)."
+                    )
 
-    return AzureOpenAI(
-        api_key=api_key,
-        api_version="2024-05-01-preview",
-        azure_endpoint=endpoint
-    )
+                _client = AzureOpenAI(
+                    api_key=api_key,
+                    api_version="2024-10-21",  # latest GA; preview versions get retired
+                    azure_endpoint=endpoint,
+                    max_retries=MAX_RETRIES,
+                    timeout=REQUEST_TIMEOUT,
+                )
+    return _client
 
 
-def generate_response(system_prompt: str, conversation_messages: list) -> tuple[str, dict]:
+def generate_response(system_prompt: str, conversation_messages: list) -> tuple:
     """
     Send messages to Azure OpenAI and return (response_text, usage_stats).
 
@@ -56,7 +77,7 @@ def generate_response(system_prompt: str, conversation_messages: list) -> tuple[
         (response_text, usage) where usage = {"prompt_tokens": N, "completion_tokens": N}
 
     Raises:
-        Exception on non-retryable errors (propagates to handler for 503 response).
+        Propagates SDK exceptions to the handler, which turns them into a 503.
     """
     client = _get_client()
 
@@ -65,45 +86,35 @@ def generate_response(system_prompt: str, conversation_messages: list) -> tuple[
         *conversation_messages
     ]
 
-    # ── Retry loop ────────────────────────────────────────
-    for attempt in range(1, MAX_RETRIES + 1):
-        try:
-            logger.info(f"OpenAI request attempt {attempt}/{MAX_RETRIES}")
+    # No hand-rolled retry loop here. The previous version wrapped three
+    # attempts (with blocking time.sleep) around an SDK that already retries
+    # internally — so a rate-limited request could fan out to 3x the SDK's own
+    # attempts, while time.sleep held the worker idle on billable wall-clock.
+    response = client.chat.completions.create(
+        model=_deployment_name(),
+        messages=messages,
+        temperature=TEMPERATURE,
+        max_tokens=MAX_TOKENS,
+    )
 
-            response = client.chat.completions.create(
-                model=DEPLOYMENT_NAME,
-                messages=messages,
-                temperature=TEMPERATURE,
-                max_tokens=MAX_TOKENS
-            )
+    choice = response.choices[0]
+    content = choice.message.content
 
-            content = response.choices[0].message.content
-            usage   = {
-                "prompt_tokens":     response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens":      response.usage.total_tokens
-            }
+    # content is None when a content filter fires or the model returns no
+    # text. Previously that was handed back to the caller as JSON null.
+    if not content:
+        logger.warning("Empty completion (finish_reason=%s)", choice.finish_reason)
+        content = (
+            "I wasn't able to produce a response to that. Try rephrasing?"
+        )
+    elif choice.finish_reason == "length":
+        logger.info("Response truncated at max_tokens=%d", MAX_TOKENS)
 
-            logger.info(f"OpenAI response received. Tokens: {usage['total_tokens']}")
-            return content, usage
+    usage = {
+        "prompt_tokens":     response.usage.prompt_tokens,
+        "completion_tokens": response.usage.completion_tokens,
+        "total_tokens":      response.usage.total_tokens,
+    }
 
-        except RateLimitError:
-            wait = RETRY_DELAY * (2 ** (attempt - 1))  # Exponential backoff
-            logger.warning(f"Rate limit hit. Waiting {wait}s before retry {attempt}/{MAX_RETRIES}")
-            if attempt < MAX_RETRIES:
-                time.sleep(wait)
-            else:
-                raise
-
-        except (APITimeoutError, APIConnectionError) as e:
-            wait = RETRY_DELAY * attempt
-            logger.warning(f"Transient error ({type(e).__name__}). Waiting {wait}s. Attempt {attempt}/{MAX_RETRIES}")
-            if attempt < MAX_RETRIES:
-                time.sleep(wait)
-            else:
-                raise
-
-        except Exception as e:
-            # Non-retryable error — log and propagate immediately
-            logger.error(f"Non-retryable OpenAI error: {type(e).__name__}: {e}")
-            raise
+    logger.info("OpenAI response received. Tokens: %d", usage["total_tokens"])
+    return content, usage
